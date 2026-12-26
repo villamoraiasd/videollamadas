@@ -71,7 +71,7 @@ label{display:block;font-weight:600;margin-bottom:6px}
 <p class="suave" id="bajada">Videollamadas desde el navegador, sin instalar nada.</p>
 <p class="aviso" id="error" role="alert" hidden></p>
 <div><label for="nombre">Su nombre</label><input class="campo" id="nombre" maxlength="30" autocomplete="name" placeholder="Escriba su nombre"></div>
-<button class="btn" id="entrar">Crear una sala</button>
+<label class="opcion"><input type="checkbox" id="conMic" checked><span>Entrar con el micrófono encendido</span></label><label class="opcion"><input type="checkbox" id="conCam" checked><span>Entrar con la cámara encendida</span></label><button class="btn" id="entrar">Crear una sala</button>
 <form class="separado" id="conCodigo"><label for="codigo">¿Le dieron un código?</label>
 <div class="fila"><input class="campo" id="codigo" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Escriba el código"><button class="btn borde" style="flex:none">Entrar</button></div></form>
 </div></main>
@@ -171,10 +171,10 @@ async function abrirMedios() { // nunca detiene la entrada: lo que falte se pued
   if (!window.RTCPeerConnection || !window.CompressionStream) throw new Error("Este navegador no sirve para la videollamada. Use Chrome o Safari actualizado.");
   const pedir = async c => { if (!navigator.mediaDevices) throw new DOMException("", "NotAllowedError"); return navigator.mediaDevices.getUserMedia(c); };
   frontal = true; motivo = "";
-  try { const m = await pedir({ audio: pedirAudio, video: pedirVideo(true) }); camaraReal = micReal = true; return m; } catch {}
+  if ($("conCam").checked) try { const m = await pedir({ audio: pedirAudio, video: pedirVideo(true) }); camaraReal = micReal = true; return m; } catch {}
   const m = new MediaStream(), falta = [];
   try { m.addTrack((await pedir({ audio: pedirAudio })).getAudioTracks()[0]); micReal = true; } catch (e) { micReal = false; m.addTrack(audioVacio()); falta.push("Micrófono: " + causa(e)); }
-  try { m.addTrack((await pedir({ video: pedirVideo(true) })).getVideoTracks()[0]); camaraReal = true; } catch (e) { camaraReal = false; m.addTrack(videoVacio()); falta.push("Cámara: " + causa(e)); }
+  if (!$("conCam").checked) { camaraReal = false; m.addTrack(videoVacio()); } else try { m.addTrack((await pedir({ video: pedirVideo(true) })).getVideoTracks()[0]); camaraReal = true; } catch (e) { camaraReal = false; m.addTrack(videoVacio()); falta.push("Cámara: " + causa(e)); }
   motivo = falta.join(". ");
   return m;
 }
@@ -223,12 +223,12 @@ const aTodos = m => lista.forEach(x => x.id !== yo.id && enviar(x.id, m));
 
 // ===== Quien crea la sala =====
 async function crearSala() {
-  medios = await abrirMedios(); if (!activo) return soltar();
+  medios = await abrirMedios(); if (!activo) return soltar(); medios.getAudioTracks().forEach(t => t.enabled = $("conMic").checked);
   esperar("Creando la sala", "Tarda unos segundos.");
   await identificarse(); sala = codigoNuevo();
   await dato("PUT", "", { dueno: sesion.uid, viva: { ".sv": "timestamp" } });
   if (!activo) return borrarAlSalir("");
-  yo = { id: "anfitrion", nombre: yo.nombre, mic: micReal, cam: camaraReal };
+  yo = { id: "anfitrion", nombre: yo.nombre, mic: micReal && $("conMic").checked, cam: camaraReal };
   lista = [yo]; $("libre").checked = false; $("verCodigo").textContent = sala.slice(0, 4) + "-" + sala.slice(4);
   abrirLlamada(); ver("invitacion", true); atender(vuelta = {});
 }
@@ -304,12 +304,12 @@ function salio(id) {
 
 // ===== Quien entra a una sala =====
 async function entrarASala() {
-  medios = await abrirMedios(); if (!activo) return soltar();
+  medios = await abrirMedios(); if (!activo) return soltar(); medios.getAudioTracks().forEach(t => t.enabled = $("conMic").checked);
   esperar("Buscando la sala", "Tarda unos segundos.");
   await identificarse();
   if (!await dato("GET", "dueno")) throw new Error("Esa sala no existe o ya terminó. Revise el código o pida uno nuevo.");
   const viva = await dato("GET", "viva"), id = sesion.uid, n = codigoNuevo(), mio = "pedidos/" + id;
-  yo = { id, nombre: yo.nombre, mic: micReal, cam: camaraReal };
+  yo = { id, nombre: yo.nombre, mic: micReal && $("conMic").checked, cam: camaraReal };
   await dato("PUT", mio, { nombre: yo.nombre, n, t: { ".sv": "timestamp" } });
   if (!activo) return borrarAlSalir(mio);
   const ausente = await dato("GET", mio + "/t").then(t => t - viva > 80000);
