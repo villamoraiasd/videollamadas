@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b3038">
+<meta name="robots" content="noindex">
+<title>Encuentro</title>
+<style>
+:root{--fondo:#0b3038;--panel:#134550;--linea:#2c6470;--texto:#f3f8f7;--suave:#b4cfd0;--sol:#ffc93c;--tinta:#1d2a10;--abajo:env(safe-area-inset-bottom);--arriba:env(safe-area-inset-top)}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--fondo);color:var(--texto);font:17px/1.45 "Avenir Next","Segoe UI",Roboto,system-ui,sans-serif}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--sol);outline-offset:2px}
+.pantalla{min-height:100dvh;padding:28px 22px;display:flex}
+.caja{width:100%;max-width:420px;margin:auto;display:flex;flex-direction:column;gap:16px}
+h1{font-size:44px;line-height:1.05;margin:0;letter-spacing:-.02em}
+h2{font-size:24px;line-height:1.2;margin:0}
+p{margin:0}
+.suave{color:var(--suave)}
+label{display:block;font-weight:600;margin-bottom:6px}
+.campo{width:100%;padding:14px 16px;border-radius:12px;border:1.5px solid var(--linea);background:var(--panel);font-size:17px}
+.campo::placeholder{color:#8fb3b6}
+.btn{min-height:54px;padding:0 20px;border-radius:12px;font-weight:700;background:var(--sol);color:var(--tinta)}
+.btn.borde{background:transparent;color:var(--texto);border:1.5px solid var(--linea)}
+.btn:disabled{opacity:.55}
+.aviso{background:#5a1f25;border-radius:12px;padding:12px 14px}
+#llamada{position:fixed;inset:0;background:#061d22}
+#cuadros{position:absolute;inset:0;display:grid;gap:4px}
+#cuadros[data-n="3"],#cuadros[data-n="4"]{grid-template:1fr 1fr/1fr 1fr;padding:calc(60px + var(--arriba)) 0 calc(96px + var(--abajo))}
+#cuadros[data-n="3"] .cuadro:first-child{grid-column:1/-1}
+.cuadro{position:relative;overflow:hidden;background:var(--panel);min-width:0;min-height:0}
+.cuadro video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.espejo video{transform:scaleX(-1)}
+.cara,.estado{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:12px}
+.cara{background:var(--panel);font-size:60px;font-weight:700;color:var(--sol)}
+.cuadro:not(.sincam) .cara{display:none}
+.estado{background:rgba(6,29,34,.65);font-size:15px}
+.estado:empty{display:none}
+.rotulo{position:absolute;left:8px;bottom:8px;max-width:calc(100% - 16px);background:rgba(6,29,34,.8);border-radius:8px;padding:3px 9px;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cuadros[data-n="2"] .yo{position:absolute;right:12px;top:calc(64px + var(--arriba));width:104px;height:148px;border-radius:14px;z-index:2;box-shadow:0 0 0 2px #fff}
+#cuadros[data-n="2"] .cuadro:not(.yo) .rotulo{bottom:calc(104px + var(--abajo))}
+#cuadros[data-n="1"] .rotulo{display:none}
+#barra{position:absolute;z-index:3;top:0;left:0;right:0;padding:calc(10px + var(--arriba)) 14px;display:flex;justify-content:space-between;align-items:center}
+#barra span{background:rgba(6,29,34,.8);padding:6px 12px;border-radius:10px;font-weight:600;font-size:15px}
+#barra .btn{min-height:44px;padding:0 16px}
+#controles{position:absolute;z-index:3;left:0;right:0;bottom:0;padding:12px 10px calc(14px + var(--abajo));display:flex;justify-content:center;gap:8px;background:var(--fondo)}
+#controles button{flex:1;max-width:120px;min-height:62px;border-radius:14px;background:var(--panel);font-size:14px;font-weight:700;line-height:1.2;padding:0 4px}
+#controles .off{background:var(--texto);color:var(--fondo)}
+#controles #salir{background:#d93a40;color:#fff}
+#invitacion{position:absolute;z-index:5;left:0;right:0;bottom:0;max-width:520px;max-height:92dvh;overflow:auto;margin:auto;background:var(--fondo);border-radius:20px 20px 0 0;padding:22px 20px calc(20px + var(--abajo));display:flex;flex-direction:column;gap:12px}
+#toast{position:fixed;z-index:9;left:16px;right:16px;top:calc(70px + var(--arriba));max-width:420px;margin:auto;background:var(--texto);color:#0b3038;border-radius:12px;padding:12px 16px;text-align:center;font-weight:600}
+@media (min-width:760px){#cuadros[data-n="2"] .yo{width:220px;height:150px}#cuadros[data-n="2"] .cuadro:not(.yo) video{object-fit:contain}}
+</style>
+</head>
+<body>
+<main id="inicio" class="pantalla"><div class="caja">
+<h1>Encuentro</h1>
+<p class="suave" id="bajada">Videollamadas entre celulares conectados al mismo wifi.</p>
+<p class="aviso" id="error" role="alert" hidden></p>
+<div><label for="nombre">Su nombre</label><input class="campo" id="nombre" maxlength="30" autocomplete="name" placeholder="Escriba su nombre"></div>
+<button class="btn" id="entrar">Crear una sala</button>
+</div></main>
+
+<main id="espera" class="pantalla" hidden><div class="caja">
+<h2 id="esperaTitulo"></h2><p class="suave" id="esperaTexto"></p>
+<button class="btn" id="enviarRespuesta" hidden>Enviar respuesta</button>
+<button class="btn borde" id="cancelar">Cancelar</button>
+</div></main>
+
+<main id="llamada" hidden>
+<div id="cuadros"></div>
+<div id="barra"><span id="cuantos"></span><button class="btn" id="invitar">Invitar</button></div>
+<nav id="controles" aria-label="Controles de la llamada">
+<button id="mic">Silenciar</button><button id="cam">Apagar cámara</button><button id="girar">Girar cámara</button><button id="salir">Salir</button>
+</nav>
+<section id="invitacion" hidden>
+<h2>Invitar a una persona</h2>
+<p>1. Envíele esta invitación. Sirve para una sola persona.</p>
+<button class="btn" id="enviarInvitacion">Enviar invitación</button>
+<p>2. Ella le devolverá un enlace. Tóquelo y vuelva a esta página, o cópielo y péguelo aquí.</p>
+<textarea class="campo" id="respuesta" rows="2" aria-label="Respuesta recibida" placeholder="Pegue aquí la respuesta"></textarea>
+<button class="btn" id="conectar">Conectar</button>
+<button class="btn borde" id="cerrarInvitacion">Cerrar</button>
+</section>
+</main>
+<div id="toast" role="status" hidden></div>
+
+<script>
+"use strict";
+// Encuentro: usa solo lo que trae el navegador. No carga bibliotecas ni servicios externos.
+const MAXIMO = 4;
+const $ = id => document.getElementById(id);
+const ver = (id, si) => { $(id).hidden = !si; };
+const pantalla = p => ["inicio", "espera", "llamada"].forEach(x => ver(x, x === p));
+const alAzar = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), n => n.toString(16).padStart(2, "0")).join("");
+
+let anfitrion = false, activo = false, enSala = false, yo = null, lista = [];
+let medios = null, camaraReal = false, frontal = true, girando = false, relleno, bloqueo;
+let invitado = null, enlaceInvitacion = "", enlaceRespuesta = "", yaLlame = false;
+const enlaces = new Map(); // id -> { pc, canal, flujo, texto }
+
+function toast(t) { $("toast").textContent = t; ver("toast", true); clearTimeout(toast.t); toast.t = setTimeout(() => ver("toast", false), 4500); }
+function error(t) { $("error").textContent = t; ver("error", !!t); }
+function esperar(t, d, enviar) { $("esperaTitulo").textContent = t; $("esperaTexto").textContent = d; ver("enviarRespuesta", !!enviar); pantalla("espera"); }
+
+// ===== Los datos de conexión viajan comprimidos dentro del enlace =====
+async function pasar(bytes, flujo) { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(flujo)).arrayBuffer()); }
+async function empaquetar(o) {
+  const b = await pasar(new TextEncoder().encode(JSON.stringify(o)), new CompressionStream("deflate-raw"));
+  let s = ""; b.forEach(x => s += String.fromCharCode(x));
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function desempaquetar(t) {
+  const s = atob(t.replace(/-/g, "+").replace(/_/g, "/"));
+  return JSON.parse(new TextDecoder().decode(await pasar(Uint8Array.from(s, c => c.charCodeAt(0)), new DecompressionStream("deflate-raw"))));
+}
+const direccion = () => location.origin + location.pathname;
+async function compartir(texto, url) {
+  if (navigator.share) { try { await navigator.share({ text: texto + " " + url }); return; } catch (e) { if (e.name === "AbortError") return; } }
+  try { await navigator.clipboard.writeText(url); toast("Enlace copiado. Péguelo en un mensaje."); } catch { prompt("Copie este enlace:", url); }
+}
+
+// ===== Cámara y micrófono =====
+const pedirVideo = f => ({ facingMode: f ? "user" : "environment", width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } });
+function videoVacio() {
+  const c = document.createElement("canvas"); c.width = 320; c.height = 240;
+  const x = c.getContext("2d"), pintar = () => x.fillRect(0, 0, 320, 240);
+  pintar(); clearInterval(relleno); relleno = setInterval(pintar, 1000);
+  return c.captureStream(2).getVideoTracks()[0];
+}
+async function abrirMedios() {
+  if (!navigator.mediaDevices || !window.CompressionStream) throw new Error("Este navegador no sirve para la videollamada. Use Chrome o Safari actualizado.");
+  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  frontal = true;
+  try { const m = await navigator.mediaDevices.getUserMedia({ audio, video: pedirVideo(true) }); camaraReal = true; return m; } catch {}
+  try { const m = await navigator.mediaDevices.getUserMedia({ audio }); m.addTrack(videoVacio()); camaraReal = false; return m; }
+  catch (e) {
+    throw new Error(e.name === "NotAllowedError" ? "Falta el permiso de cámara y micrófono. Permítalo en los ajustes junto a la dirección de la página y vuelva a intentarlo."
+      : "No se pudo usar el micrófono. Cierre otras aplicaciones que lo estén usando y vuelva a intentarlo.");
+  }
+}
+
+// ===== Conexión directa entre dos equipos =====
+function nuevoEnlace(id) {
+  const pc = new RTCPeerConnection(), e = { id, pc, texto: "Conectando…" };
+  enlaces.set(id, e);
+  pc.ontrack = ev => { e.flujo = ev.streams[0]; dibujar(); };
+  pc.onconnectionstatechange = () => {
+    const s = pc.connectionState;
+    if (enlaces.get(id) !== e) return;
+    e.texto = s === "connected" ? "" : s === "failed" ? "No se pudo conectar" : s === "disconnected" ? "Conexión inestable…" : e.texto;
+    if (s === "failed" && anfitrion) {
+      if (lista.some(x => x.id === id)) salio(id);
+      else { quitar(id); toast("No se pudo conectar. Revisen que estén en el mismo wifi, con la página abierta, e invite de nuevo."); }
+    } else if (s === "failed" && id === "anfitrion" && enSala) terminar("Se perdió la conexión con la sala.");
+    dibujar();
+  };
+  return e;
+}
+function ponerMedios(pc) { medios.getTracks().forEach(t => pc.addTrack(t, medios)); }
+function soloCodecs(pc) { // acorta el enlace: un formato de video y uno de audio, que todos los navegadores entienden
+  pc.getTransceivers().forEach(t => {
+    const tipo = t.sender.track?.kind, todos = tipo && RTCRtpReceiver.getCapabilities?.(tipo)?.codecs;
+    const c = todos && todos.filter(x => /\/(vp8|opus)$/i.test(x.mimeType));
+    if (c?.length && t.setCodecPreferences) try { t.setCodecPreferences(c); } catch {}
+  });
+}
+async function describir(pc, d) {
+  await pc.setLocalDescription(d);
+  if (pc.iceGatheringState !== "complete") await new Promise(ok => { setTimeout(ok, 3000); pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && ok(); });
+  return pc.localDescription.sdp;
+}
+async function ofrecer(e) { ponerMedios(e.pc); soloCodecs(e.pc); return describir(e.pc, await e.pc.createOffer()); }
+async function contestar(e, sdp) {
+  await e.pc.setRemoteDescription({ type: "offer", sdp }); ponerMedios(e.pc);
+  return describir(e.pc, await e.pc.createAnswer());
+}
+function quitar(id) { const e = enlaces.get(id); if (!e) return; enlaces.delete(id); e.pc.close(); }
+const enviar = (id, m) => { const c = enlaces.get(id)?.canal; if (c?.readyState === "open") c.send(JSON.stringify(m)); };
+const aTodos = m => lista.forEach(x => x.id !== yo.id && enviar(x.id, m));
+
+// ===== Quien crea la sala =====
+async function crearSala() {
+  medios = await abrirMedios(); if (!activo) return soltar();
+  yo = { id: "anfitrion", nombre: yo.nombre, mic: true, cam: camaraReal };
+  lista = [yo]; abrirLlamada(); prepararInvitacion();
+}
+async function prepararInvitacion() {
+  if (invitado && !lista.some(x => x.id === invitado)) quitar(invitado);
+  const id = invitado = alAzar(); enlaceInvitacion = "";
+  $("respuesta").value = ""; $("enviarInvitacion").disabled = true; $("conectar").disabled = false; ver("invitacion", true);
+  const e = nuevoEnlace(id), canal = e.canal = e.pc.createDataChannel("sala");
+  canal.onmessage = ev => deInvitado(id, JSON.parse(ev.data));
+  canal.onclose = () => salio(id);
+  const s = await ofrecer(e), url = direccion() + "#i=" + await empaquetar({ id, s });
+  if (invitado !== id) return;
+  enlaceInvitacion = url; $("enviarInvitacion").disabled = false;
+}
+async function recibirRespuesta(texto) {
+  const c = /r=([\w-]+)/.exec(texto || ""); if (!c) return toast("Eso no es una respuesta. Copie el mensaje completo que le enviaron.");
+  let d; try { d = await desempaquetar(c[1]); } catch { return toast("La respuesta llegó incompleta. Pida que la envíen de nuevo."); }
+  const e = enlaces.get(d.id);
+  if (!e || e.pc.signalingState !== "have-local-offer") return toast("Esa respuesta es de otra invitación. Envíe una nueva.");
+  try { await e.pc.setRemoteDescription({ type: "answer", sdp: d.s }); $("conectar").disabled = true; toast("Conectando…"); }
+  catch { toast("No se pudo leer la respuesta. Envíe una invitación nueva."); }
+}
+function deInvitado(id, m) {
+  const p = lista.find(x => x.id === id);
+  if (m.t === "hola" && !p) {
+    if (lista.length >= MAXIMO) return quitar(id);
+    lista.push({ id, nombre: String(m.nombre).slice(0, 30) || "Invitado", mic: true, cam: !!m.cam });
+    if (id === invitado) { invitado = null; ver("invitacion", false); }
+    ver("toast", false); publicar();
+  } else if (!p) return;
+  else if (m.t === "estado") { p.mic = !!m.mic; p.cam = !!m.cam; publicar(); }
+  else if (m.t === "senal") enviar(m.para, { t: "senal", de: id, tipo: m.tipo, s: m.s });
+}
+function publicar() { aTodos({ t: "lista", lista }); dibujar(); }
+function salio(id) {
+  const p = lista.find(x => x.id === id); if (!p || !activo) return;
+  lista = lista.filter(x => x.id !== id); quitar(id); toast(p.nombre + " salió"); publicar();
+}
+
+// ===== Quien recibe la invitación =====
+async function aceptarInvitacion(codigo) {
+  let d; try { d = await desempaquetar(codigo); } catch { throw new Error("La invitación está incompleta. Pida que se la envíen de nuevo."); }
+  medios = await abrirMedios(); if (!activo) return soltar();
+  yo = { id: d.id, nombre: yo.nombre, mic: true, cam: camaraReal };
+  const e = nuevoEnlace("anfitrion");
+  e.pc.ondatachannel = ev => {
+    e.canal = ev.channel;
+    e.canal.onmessage = x => delAnfitrion(JSON.parse(x.data));
+    e.canal.onclose = () => terminar("La videollamada terminó.");
+    const hola = () => enviar("anfitrion", { t: "hola", nombre: yo.nombre, cam: yo.cam });
+    e.canal.readyState === "open" ? hola() : e.canal.onopen = hola;
+  };
+  // Sin las direcciones del otro equipo, este espera con calma hasta que lo llamen
+  const s = await contestar(e, d.s.replace(/^a=(candidate|end-of-candidates).*\r\n/gm, ""));
+  enlaceRespuesta = direccion() + "#r=" + await empaquetar({ id: d.id, s });
+  if (activo) esperar("Falta un paso", "Envíe la respuesta a quien lo invitó. Después vuelva a esta página y déjela abierta: la llamada empezará sola.", true);
+}
+async function delAnfitrion(m) {
+  if (m.t === "lista") {
+    lista = m.lista; yo = lista.find(x => x.id === yo.id) || yo;
+    if (!enSala) abrirLlamada();
+    enlaces.forEach((_, id) => { if (!lista.some(x => x.id === id)) quitar(id); });
+    dibujar();
+    if (!yaLlame) {
+      yaLlame = true;
+      for (const x of lista) if (x.id !== yo.id && x.id !== "anfitrion") enviar("anfitrion", { t: "senal", para: x.id, tipo: "offer", s: await ofrecer(nuevoEnlace(x.id)) });
+    }
+  } else if (m.t === "senal") {
+    if (m.tipo === "offer") enviar("anfitrion", { t: "senal", para: m.de, tipo: "answer", s: await contestar(nuevoEnlace(m.de), m.s) });
+    else await enlaces.get(m.de)?.pc.setRemoteDescription({ type: "answer", sdp: m.s });
+  }
+}
+
+// ===== Pantalla de la llamada =====
+function abrirLlamada() { enSala = true; pantalla("llamada"); encendida(); dibujar(); }
+function cuadro(id) {
+  const d = document.createElement("div"); d.className = "cuadro"; d.dataset.id = id;
+  d.innerHTML = '<video autoplay playsinline></video><div class="cara"></div><div class="estado"></div><div class="rotulo"></div>';
+  if (id === yo.id) { d.classList.add("yo"); d.querySelector("video").muted = true; }
+  return d;
+}
+function dibujar() {
+  if (!enSala) return;
+  const zona = $("cuadros");
+  [...zona.children].forEach(d => { if (!lista.some(x => x.id === d.dataset.id)) d.remove(); });
+  lista.forEach(p => {
+    const mio = p.id === yo.id, e = enlaces.get(p.id), flujo = mio ? medios : e?.flujo;
+    let d = [...zona.children].find(x => x.dataset.id === p.id);
+    if (!d) { d = cuadro(p.id); zona.insertBefore(d, mio ? null : zona.querySelector(".yo")); }
+    const v = d.querySelector("video");
+    if (flujo && v.srcObject !== flujo) { v.srcObject = flujo; v.play().catch(() => {}); }
+    d.classList.toggle("sincam", !p.cam); d.classList.toggle("espejo", mio && frontal);
+    d.querySelector(".cara").textContent = [...p.nombre][0].toUpperCase();
+    d.querySelector(".rotulo").textContent = (mio ? "Usted" : p.nombre) + (p.mic ? "" : " · silenciado");
+    d.querySelector(".estado").textContent = mio ? "" : e ? e.texto : "Conectando…";
+  });
+  zona.dataset.n = lista.length;
+  $("cuantos").textContent = lista.length === 1 ? "Solo usted" : lista.length + " personas";
+  ver("invitar", anfitrion && lista.length < MAXIMO);
+  $("mic").textContent = yo.mic ? "Silenciar" : "Activar micrófono"; $("mic").classList.toggle("off", !yo.mic);
+  $("cam").textContent = yo.cam ? "Apagar cámara" : "Encender cámara"; $("cam").classList.toggle("off", !yo.cam);
+  $("girar").disabled = !camaraReal || !yo.cam;
+}
+function avisar() { if (anfitrion) publicar(); else { enviar("anfitrion", { t: "estado", mic: yo.mic, cam: yo.cam }); dibujar(); } }
+$("mic").onclick = () => { yo.mic = !yo.mic; medios.getAudioTracks().forEach(t => t.enabled = yo.mic); avisar(); };
+$("cam").onclick = async () => {
+  if (!camaraReal) { if (!await cambiarCamara(true)) return; yo.cam = true; }
+  else { yo.cam = !yo.cam; medios.getVideoTracks().forEach(t => t.enabled = yo.cam); }
+  avisar();
+};
+$("girar").onclick = () => cambiarCamara(!frontal);
+async function cambiarCamara(f) {
+  if (girando) return false; girando = true;
+  const viejo = medios.getVideoTracks()[0]; let nuevo, bien = true;
+  const tomar = async x => (await navigator.mediaDevices.getUserMedia({ video: pedirVideo(x) })).getVideoTracks()[0];
+  viejo.stop(); // muchos celulares no abren dos cámaras a la vez
+  try { nuevo = await tomar(f); frontal = nuevo.getSettings().facingMode !== "environment"; camaraReal = true; }
+  catch {
+    bien = false; toast("No se pudo usar esa cámara");
+    try { nuevo = await tomar(frontal); camaraReal = true; } catch { nuevo = videoVacio(); camaraReal = false; }
+  }
+  girando = false;
+  if (!activo) { nuevo.stop(); return false; }
+  medios.removeTrack(viejo); medios.addTrack(nuevo);
+  enlaces.forEach(e => e.pc.getSenders().find(s => s.track?.kind === "video")?.replaceTrack(nuevo).catch(() => {}));
+  const v = document.querySelector(".yo video"); if (v) { v.srcObject = null; v.srcObject = medios; v.play().catch(() => {}); }
+  if (!camaraReal) { yo.cam = false; avisar(); } else dibujar();
+  return bien;
+}
+async function encendida() { try { bloqueo = await navigator.wakeLock?.request("screen"); } catch {} }
+
+// ===== Inicio y término =====
+function soltar() { medios?.getTracks().forEach(t => t.stop()); medios = null; clearInterval(relleno); }
+function terminar(motivo) {
+  if (!activo) return; activo = enSala = false;
+  [...enlaces.keys()].forEach(quitar); soltar(); lista = []; yaLlame = false; invitado = null;
+  bloqueo?.release().catch(() => {}); bloqueo = null;
+  $("cuadros").replaceChildren(); ver("invitacion", false); error(motivo || ""); pantalla("inicio");
+}
+const codigoInvitacion = /^#i=([\w-]+)/.exec(location.hash)?.[1];
+const codigoRespuesta = /^#r=([\w-]+)/.exec(location.hash)?.[1];
+if (codigoInvitacion) { $("bajada").textContent = "Lo invitaron a una videollamada. Conéctese al mismo wifi que quien lo invitó y escriba su nombre."; $("entrar").textContent = "Entrar a la videollamada"; }
+if (codigoRespuesta) {
+  try { localStorage.setItem("respuesta", "r=" + codigoRespuesta); } catch {}
+  esperar("Respuesta recibida", "Vuelva a la pestaña donde creó la sala: la llamada empezará sola. Si no empieza, copie el enlace que recibió y péguelo ahí."); ver("cancelar", false);
+}
+function buscarRespuesta() {
+  if (!anfitrion || !enSala) return;
+  try { const r = localStorage.getItem("respuesta"); if (r) { localStorage.removeItem("respuesta"); recibirRespuesta(r); } } catch {}
+}
+addEventListener("storage", buscarRespuesta);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && enSala) { encendida(); buscarRespuesta(); } });
+addEventListener("hashchange", () => location.reload());
+addEventListener("pagehide", () => terminar());
+document.addEventListener("click", () => document.querySelectorAll("#cuadros video").forEach(v => v.paused && v.srcObject && v.play().catch(() => {})));
+try { $("nombre").value = localStorage.getItem("nombre") || ""; } catch {}
+
+$("entrar").onclick = async () => {
+  const nombre = $("nombre").value.trim(); if (!nombre) { error("Escriba su nombre para continuar."); return $("nombre").focus(); }
+  try { localStorage.setItem("nombre", nombre); localStorage.removeItem("respuesta"); } catch {}
+  error(""); activo = true; anfitrion = !codigoInvitacion; yo = { nombre };
+  esperar("Preparando cámara y micrófono", "Si el celular pregunta, toque Permitir.");
+  try { await (anfitrion ? crearSala() : aceptarInvitacion(codigoInvitacion)); }
+  catch (e) { console.warn(e); terminar(e.message); }
+};
+$("nombre").onkeydown = e => { if (e.key === "Enter") $("entrar").click(); };
+$("enviarInvitacion").onclick = () => compartir(yo.nombre + " lo invita a una videollamada:", enlaceInvitacion);
+$("enviarRespuesta").onclick = () => compartir("Respuesta de " + yo.nombre + " para la videollamada:", enlaceRespuesta);
+$("conectar").onclick = () => recibirRespuesta($("respuesta").value);
+$("invitar").onclick = prepararInvitacion;
+$("cerrarInvitacion").onclick = () => ver("invitacion", false);
+$("salir").onclick = $("cancelar").onclick = () => terminar();
+</script>
+</body>
+</html>
