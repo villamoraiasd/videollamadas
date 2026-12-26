@@ -58,7 +58,7 @@ label{display:block;font-weight:600;margin-bottom:6px}
 <body>
 <main id="inicio" class="pantalla"><div class="caja">
 <h1>Encuentro</h1>
-<p class="suave" id="bajada">Videollamadas entre celulares conectados al mismo wifi.</p>
+<p class="suave" id="bajada">Videollamadas desde el navegador, sin instalar nada.</p>
 <p class="aviso" id="error" role="alert" hidden></p>
 <div><label for="nombre">Su nombre</label><input class="campo" id="nombre" maxlength="30" autocomplete="name" placeholder="Escriba su nombre"></div>
 <button class="btn" id="entrar">Crear una sala</button>
@@ -90,7 +90,7 @@ label{display:block;font-weight:600;margin-bottom:6px}
 
 <script>
 "use strict";
-// Encuentro: usa solo lo que trae el navegador. No carga bibliotecas ni servicios externos.
+// Encuentro: usa solo lo que trae el navegador. Lo único externo es un servidor STUN, que le dice a cada celular su dirección en internet.
 const MAXIMO = 4;
 const $ = id => document.getElementById(id);
 const ver = (id, si) => { $(id).hidden = !si; };
@@ -148,7 +148,7 @@ async function abrirMedios() { // nunca detiene la entrada: lo que falte se pued
 
 // ===== Conexión directa entre dos equipos =====
 function nuevoEnlace(id) {
-  const pc = new RTCPeerConnection(), e = { id, pc, texto: "Conectando…" };
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] }), e = { id, pc, texto: "Conectando…" };
   enlaces.set(id, e);
   pc.ontrack = ev => { e.flujo = ev.streams[0]; dibujar(); };
   pc.onconnectionstatechange = () => {
@@ -157,7 +157,7 @@ function nuevoEnlace(id) {
     e.texto = s === "connected" ? "" : s === "failed" ? "No se pudo conectar" : s === "disconnected" ? "Conexión inestable…" : e.texto;
     if (s === "failed" && anfitrion) {
       if (lista.some(x => x.id === id)) salio(id);
-      else { quitar(id); toast("No se pudo conectar. Revisen que estén en el mismo wifi, con la página abierta, e invite de nuevo."); }
+      else { quitar(id); toast("No se pudo conectar. Dejen la página abierta en los dos celulares e invite de nuevo. Si sigue igual, prueben con otra red."); }
     } else if (s === "failed" && id === "anfitrion" && enSala) terminar("Se perdió la conexión con la sala.");
     dibujar();
   };
@@ -173,7 +173,7 @@ function soloCodecs(pc) { // acorta el enlace: un formato de video y uno de audi
 }
 async function describir(pc, d) {
   await pc.setLocalDescription(d);
-  if (pc.iceGatheringState !== "complete") await new Promise(ok => { setTimeout(ok, 3000); pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && ok(); });
+  if (pc.iceGatheringState !== "complete") await new Promise(ok => { setTimeout(ok, 5000); pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && ok(); });
   return pc.localDescription.sdp;
 }
 async function ofrecer(e) { ponerMedios(e.pc); soloCodecs(e.pc); return describir(e.pc, await e.pc.createOffer()); }
@@ -240,17 +240,17 @@ async function aceptarInvitacion(codigo) {
     const hola = () => enviar("anfitrion", { t: "hola", nombre: yo.nombre, mic: yo.mic, cam: yo.cam });
     e.canal.readyState === "open" ? hola() : e.canal.onopen = hola;
   };
-  // Sin las direcciones del otro equipo, este espera con calma hasta que lo llamen
+  // Las direcciones del otro equipo se agregan después, una y otra vez, hasta conectar
   const s = await contestar(e, d.s.replace(/^a=(candidate|end-of-candidates).*\r\n/gm, ""));
-  if (!micReal && !camaraReal) llamarAlVolver(e.pc, d.s);
+  llamarHastaConectar(e.pc, d.s);
   enlaceRespuesta = direccion() + "#r=" + await empaquetar({ id: d.id, s });
   if (activo) esperar("Falta un paso", "Envíe la respuesta a quien lo invitó. Después vuelva a esta página y déjela abierta: la llamada empezará sola.", true);
 }
-// Sin permisos, el navegador oculta la dirección de este equipo: entonces es este el que debe llamar
-function llamarAlVolver(pc, sdp) {
-  const direcciones = sdp.match(/^a=candidate.*$/gm) || [];
-  const llamar = () => { if (pc.connectionState !== "connected" && pc.signalingState !== "closed") direcciones.forEach(c => pc.addIceCandidate({ candidate: c.slice(2).trim(), sdpMLineIndex: 0 }).catch(() => {})); };
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) llamar(); });
+// Entre redes distintas los dos equipos deben llamarse a la vez, y no se sabe cuándo llegará la respuesta al otro
+function llamarHastaConectar(pc, sdp) {
+  const direcciones = sdp.match(/^a=candidate.*$/gm) || []; let vuelta = 0;
+  const llamar = () => { if (pc.connectionState !== "connected" && pc.signalingState !== "closed") direcciones.forEach(c => pc.addIceCandidate({ candidate: c.slice(2).trim().replace(/^candidate:\S+/, "candidate:" + ++vuelta), sdpMLineIndex: 0 }).catch(() => {})); };
+  llamar(); const insistir = setInterval(() => pc.connectionState === "connected" || pc.signalingState === "closed" ? clearInterval(insistir) : llamar(), 4000);
 }
 async function delAnfitrion(m) {
   if (m.t === "lista") {
@@ -344,7 +344,7 @@ function terminar(motivo) {
 }
 const codigoInvitacion = /^#i=([\w-]+)/.exec(location.hash)?.[1];
 const codigoRespuesta = /^#r=([\w-]+)/.exec(location.hash)?.[1];
-if (codigoInvitacion) { $("bajada").textContent = "Lo invitaron a una videollamada. Conéctese al mismo wifi que quien lo invitó y escriba su nombre."; $("entrar").textContent = "Entrar a la videollamada"; }
+if (codigoInvitacion) { $("bajada").textContent = "Lo invitaron a una videollamada. Escriba su nombre para entrar."; $("entrar").textContent = "Entrar a la videollamada"; }
 if (codigoRespuesta) {
   try { localStorage.setItem("respuesta", "r=" + codigoRespuesta); } catch {}
   esperar("Respuesta recibida", "Vuelva a la pestaña donde creó la sala: la llamada empezará sola. Si no empieza, copie el enlace que recibió y péguelo ahí."); ver("cancelar", false);
