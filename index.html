@@ -98,11 +98,11 @@ const pantalla = p => ["inicio", "espera", "llamada"].forEach(x => ver(x, x === 
 const alAzar = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), n => n.toString(16).padStart(2, "0")).join("");
 
 let anfitrion = false, activo = false, enSala = false, yo = null, lista = [];
-let medios = null, camaraReal = false, frontal = true, girando = false, relleno, bloqueo;
+let medios = null, camaraReal = false, micReal = false, motivo = "", frontal = true, girando = false, relleno, bloqueo;
 let invitado = null, enlaceInvitacion = "", enlaceRespuesta = "", yaLlame = false;
 const enlaces = new Map(); // id -> { pc, canal, flujo, texto }
 
-function toast(t) { $("toast").textContent = t; ver("toast", true); clearTimeout(toast.t); toast.t = setTimeout(() => ver("toast", false), 4500); }
+function toast(t) { $("toast").textContent = t; ver("toast", true); clearTimeout(toast.t); toast.t = setTimeout(() => ver("toast", false), Math.max(4500, t.length * 80)); }
 function error(t) { $("error").textContent = t; ver("error", !!t); }
 function esperar(t, d, enviar) { $("esperaTitulo").textContent = t; $("esperaTexto").textContent = d; ver("enviarRespuesta", !!enviar); pantalla("espera"); }
 
@@ -131,16 +131,19 @@ function videoVacio() {
   pintar(); clearInterval(relleno); relleno = setInterval(pintar, 1000);
   return c.captureStream(2).getVideoTracks()[0];
 }
-async function abrirMedios() {
-  if (!navigator.mediaDevices || !window.CompressionStream) throw new Error("Este navegador no sirve para la videollamada. Use Chrome o Safari actualizado.");
-  const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
-  frontal = true;
-  try { const m = await navigator.mediaDevices.getUserMedia({ audio, video: pedirVideo(true) }); camaraReal = true; return m; } catch {}
-  try { const m = await navigator.mediaDevices.getUserMedia({ audio }); m.addTrack(videoVacio()); camaraReal = false; return m; }
-  catch (e) {
-    throw new Error(e.name === "NotAllowedError" ? "Falta el permiso de cámara y micrófono. Permítalo en los ajustes junto a la dirección de la página y vuelva a intentarlo."
-      : "No se pudo usar el micrófono. Cierre otras aplicaciones que lo estén usando y vuelva a intentarlo.");
-  }
+function audioVacio() { return new AudioContext().createMediaStreamDestination().stream.getAudioTracks()[0]; }
+const pedirAudio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+const causa = e => ({ NotAllowedError: "el celular o el navegador lo tiene bloqueado", NotReadableError: "otra aplicación lo está usando", NotFoundError: "no se encontró en este equipo" }[e.name] || "el navegador no lo entregó") + " (" + e.name + ")";
+async function abrirMedios() { // nunca detiene la entrada: lo que falte se puede activar después
+  if (!window.RTCPeerConnection || !window.CompressionStream) throw new Error("Este navegador no sirve para la videollamada. Use Chrome o Safari actualizado.");
+  const pedir = async c => { if (!navigator.mediaDevices) throw new DOMException("", "NotAllowedError"); return navigator.mediaDevices.getUserMedia(c); };
+  frontal = true; motivo = "";
+  try { const m = await pedir({ audio: pedirAudio, video: pedirVideo(true) }); camaraReal = micReal = true; return m; } catch {}
+  const m = new MediaStream(), falta = [];
+  try { m.addTrack((await pedir({ audio: pedirAudio })).getAudioTracks()[0]); micReal = true; } catch (e) { micReal = false; m.addTrack(audioVacio()); falta.push("Micrófono: " + causa(e)); }
+  try { m.addTrack((await pedir({ video: pedirVideo(true) })).getVideoTracks()[0]); camaraReal = true; } catch (e) { camaraReal = false; m.addTrack(videoVacio()); falta.push("Cámara: " + causa(e)); }
+  motivo = falta.join(". ");
+  return m;
 }
 
 // ===== Conexión directa entre dos equipos =====
@@ -185,7 +188,7 @@ const aTodos = m => lista.forEach(x => x.id !== yo.id && enviar(x.id, m));
 // ===== Quien crea la sala =====
 async function crearSala() {
   medios = await abrirMedios(); if (!activo) return soltar();
-  yo = { id: "anfitrion", nombre: yo.nombre, mic: true, cam: camaraReal };
+  yo = { id: "anfitrion", nombre: yo.nombre, mic: micReal, cam: camaraReal };
   lista = [yo]; abrirLlamada(); prepararInvitacion();
 }
 async function prepararInvitacion() {
@@ -211,7 +214,7 @@ function deInvitado(id, m) {
   const p = lista.find(x => x.id === id);
   if (m.t === "hola" && !p) {
     if (lista.length >= MAXIMO) return quitar(id);
-    lista.push({ id, nombre: String(m.nombre).slice(0, 30) || "Invitado", mic: true, cam: !!m.cam });
+    lista.push({ id, nombre: String(m.nombre).slice(0, 30) || "Invitado", mic: m.mic !== false, cam: !!m.cam });
     if (id === invitado) { invitado = null; ver("invitacion", false); }
     ver("toast", false); publicar();
   } else if (!p) return;
@@ -228,19 +231,26 @@ function salio(id) {
 async function aceptarInvitacion(codigo) {
   let d; try { d = await desempaquetar(codigo); } catch { throw new Error("La invitación está incompleta. Pida que se la envíen de nuevo."); }
   medios = await abrirMedios(); if (!activo) return soltar();
-  yo = { id: d.id, nombre: yo.nombre, mic: true, cam: camaraReal };
+  yo = { id: d.id, nombre: yo.nombre, mic: micReal, cam: camaraReal };
   const e = nuevoEnlace("anfitrion");
   e.pc.ondatachannel = ev => {
     e.canal = ev.channel;
     e.canal.onmessage = x => delAnfitrion(JSON.parse(x.data));
     e.canal.onclose = () => terminar("La videollamada terminó.");
-    const hola = () => enviar("anfitrion", { t: "hola", nombre: yo.nombre, cam: yo.cam });
+    const hola = () => enviar("anfitrion", { t: "hola", nombre: yo.nombre, mic: yo.mic, cam: yo.cam });
     e.canal.readyState === "open" ? hola() : e.canal.onopen = hola;
   };
   // Sin las direcciones del otro equipo, este espera con calma hasta que lo llamen
   const s = await contestar(e, d.s.replace(/^a=(candidate|end-of-candidates).*\r\n/gm, ""));
+  if (!micReal && !camaraReal) llamarAlVolver(e.pc, d.s);
   enlaceRespuesta = direccion() + "#r=" + await empaquetar({ id: d.id, s });
   if (activo) esperar("Falta un paso", "Envíe la respuesta a quien lo invitó. Después vuelva a esta página y déjela abierta: la llamada empezará sola.", true);
+}
+// Sin permisos, el navegador oculta la dirección de este equipo: entonces es este el que debe llamar
+function llamarAlVolver(pc, sdp) {
+  const direcciones = sdp.match(/^a=candidate.*$/gm) || [];
+  const llamar = () => { if (pc.connectionState !== "connected" && pc.signalingState !== "closed") direcciones.forEach(c => pc.addIceCandidate({ candidate: c.slice(2).trim(), sdpMLineIndex: 0 }).catch(() => {})); };
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) llamar(); });
 }
 async function delAnfitrion(m) {
   if (m.t === "lista") {
@@ -259,7 +269,7 @@ async function delAnfitrion(m) {
 }
 
 // ===== Pantalla de la llamada =====
-function abrirLlamada() { enSala = true; pantalla("llamada"); encendida(); dibujar(); }
+function abrirLlamada() { enSala = true; pantalla("llamada"); encendida(); dibujar(); if (motivo) toast(motivo + ". Puede activarlo con los botones de abajo."); }
 function cuadro(id) {
   const d = document.createElement("div"); d.className = "cuadro"; d.dataset.id = id;
   d.innerHTML = '<video autoplay playsinline></video><div class="cara"></div><div class="estado"></div><div class="rotulo"></div>';
@@ -289,7 +299,15 @@ function dibujar() {
   $("girar").disabled = !camaraReal || !yo.cam;
 }
 function avisar() { if (anfitrion) publicar(); else { enviar("anfitrion", { t: "estado", mic: yo.mic, cam: yo.cam }); dibujar(); } }
-$("mic").onclick = () => { yo.mic = !yo.mic; medios.getAudioTracks().forEach(t => t.enabled = yo.mic); avisar(); };
+async function activarMicrofono() {
+  try {
+    const nuevo = (await navigator.mediaDevices.getUserMedia({ audio: pedirAudio })).getAudioTracks()[0], viejo = medios.getAudioTracks()[0];
+    medios.removeTrack(viejo); viejo.stop(); medios.addTrack(nuevo); micReal = true;
+    enlaces.forEach(e => e.pc.getSenders().find(s => s.track?.kind === "audio")?.replaceTrack(nuevo).catch(() => {}));
+    return true;
+  } catch (e) { toast("Micrófono: " + causa(e)); return false; }
+}
+$("mic").onclick = async () => { if (!micReal && !await activarMicrofono()) return; yo.mic = !yo.mic; medios.getAudioTracks().forEach(t => t.enabled = yo.mic); avisar(); };
 $("cam").onclick = async () => {
   if (!camaraReal) { if (!await cambiarCamara(true)) return; yo.cam = true; }
   else { yo.cam = !yo.cam; medios.getVideoTracks().forEach(t => t.enabled = yo.cam); }
@@ -302,8 +320,8 @@ async function cambiarCamara(f) {
   const tomar = async x => (await navigator.mediaDevices.getUserMedia({ video: pedirVideo(x) })).getVideoTracks()[0];
   viejo.stop(); // muchos celulares no abren dos cámaras a la vez
   try { nuevo = await tomar(f); frontal = nuevo.getSettings().facingMode !== "environment"; camaraReal = true; }
-  catch {
-    bien = false; toast("No se pudo usar esa cámara");
+  catch (e) {
+    bien = false; toast("Cámara: " + causa(e));
     try { nuevo = await tomar(frontal); camaraReal = true; } catch { nuevo = videoVacio(); camaraReal = false; }
   }
   girando = false;
