@@ -51,8 +51,18 @@ label{display:block;font-weight:600;margin-bottom:6px}
 #controles .off{background:var(--texto);color:var(--fondo)}
 #controles #salir{background:#d93a40;color:#fff}
 #invitacion{position:absolute;z-index:5;left:0;right:0;bottom:0;max-width:520px;max-height:92dvh;overflow:auto;margin:auto;background:var(--fondo);border-radius:20px 20px 0 0;padding:22px 20px calc(20px + var(--abajo));display:flex;flex-direction:column;gap:12px}
-#toast{position:fixed;z-index:9;left:16px;right:16px;top:calc(70px + var(--arriba));max-width:420px;margin:auto;background:var(--texto);color:#0b3038;border-radius:12px;padding:12px 16px;text-align:center;font-weight:600}
+#toast{position:fixed;z-index:9;pointer-events:none;left:16px;right:16px;bottom:calc(106px + var(--abajo));max-width:420px;margin:auto;background:var(--texto);color:#0b3038;border-radius:12px;padding:12px 16px;text-align:center;font-weight:600}
 @media (min-width:760px){#cuadros[data-n="2"] .yo{width:220px;height:150px}#cuadros[data-n="2"] .cuadro:not(.yo) video{object-fit:contain}}
+.codigo{font-size:30px;font-weight:700;letter-spacing:.12em;text-align:center}
+.fila{display:flex;gap:10px}.fila>*{flex:1;min-width:0}
+.separado{border-top:1px solid var(--linea);padding-top:18px;margin-top:6px}
+#codigo{text-transform:uppercase}#codigo::placeholder{text-transform:none}
+.opcion{display:flex;gap:12px;align-items:flex-start;margin:0;font-weight:400;cursor:pointer}
+.opcion input{width:24px;height:24px;flex:none;accent-color:var(--sol);margin:2px 0 0}
+.opcion b{display:block}
+#pedidos{position:absolute;z-index:6;top:calc(62px + var(--arriba));left:12px;right:12px;max-width:440px;margin:auto;display:flex;flex-direction:column;gap:8px}
+.pedido{background:var(--texto);color:#0b3038;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+.pedido p{overflow-wrap:anywhere}.pedido .btn{min-height:48px}.pedido .borde{color:#0b3038;border-color:#8fb3b6}
 </style>
 </head>
 <body>
@@ -62,27 +72,28 @@ label{display:block;font-weight:600;margin-bottom:6px}
 <p class="aviso" id="error" role="alert" hidden></p>
 <div><label for="nombre">Su nombre</label><input class="campo" id="nombre" maxlength="30" autocomplete="name" placeholder="Escriba su nombre"></div>
 <button class="btn" id="entrar">Crear una sala</button>
+<form class="separado" id="conCodigo"><label for="codigo">¿Le dieron un código?</label>
+<div class="fila"><input class="campo" id="codigo" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Escriba el código"><button class="btn borde" style="flex:none">Entrar</button></div></form>
 </div></main>
 
 <main id="espera" class="pantalla" hidden><div class="caja">
 <h2 id="esperaTitulo"></h2><p class="suave" id="esperaTexto"></p>
-<button class="btn" id="enviarRespuesta" hidden>Enviar respuesta</button>
 <button class="btn borde" id="cancelar">Cancelar</button>
 </div></main>
 
 <main id="llamada" hidden>
 <div id="cuadros"></div>
+<div id="pedidos" aria-live="assertive"></div>
 <div id="barra"><span id="cuantos"></span><button class="btn" id="invitar">Invitar</button></div>
 <nav id="controles" aria-label="Controles de la llamada">
 <button id="mic">Silenciar</button><button id="cam">Apagar cámara</button><button id="girar">Girar cámara</button><button id="salir">Salir</button>
 </nav>
 <section id="invitacion" hidden>
-<h2>Invitar a una persona</h2>
-<p>1. Envíele esta invitación. Sirve para una sola persona.</p>
-<button class="btn" id="enviarInvitacion">Enviar invitación</button>
-<p>2. Ella le devolverá un enlace. Tóquelo y vuelva a esta página, o cópielo y péguelo aquí.</p>
-<textarea class="campo" id="respuesta" rows="2" aria-label="Respuesta recibida" placeholder="Pegue aquí la respuesta"></textarea>
-<button class="btn" id="conectar">Conectar</button>
+<h2>Invitar a la sala</h2>
+<p>Envíe el enlace o dicte este código. Sirve para todos.</p>
+<div class="codigo" id="verCodigo"></div>
+<button class="btn" id="enviarInvitacion">Enviar enlace</button>
+<label class="opcion"><input type="checkbox" id="libre"><span><b>Entrar sin mi autorización</b>Quien tenga el enlace o el código entra directo.</span></label>
 <button class="btn borde" id="cerrarInvitacion">Cerrar</button>
 </section>
 </main>
@@ -90,33 +101,55 @@ label{display:block;font-weight:600;margin-bottom:6px}
 
 <script>
 "use strict";
-// Encuentro: usa solo lo que trae el navegador. Lo único externo es un servidor STUN, que le dice a cada celular su dirección en internet.
+// Encuentro. El video va directo entre los equipos. Lo externo, hasta tener servidor propio:
+// Firebase presenta a quien entra con quien creó la sala, y STUN le dice a cada equipo su dirección en internet.
+const FIREBASE = { clave: "AIzaSyBTPDubdSXA5r7-VSc3XjaT6odwvhes1tM", base: "https://videollamadas-5ca3b-default-rtdb.firebaseio.com" };
 const MAXIMO = 4;
 const $ = id => document.getElementById(id);
 const ver = (id, si) => { $(id).hidden = !si; };
 const pantalla = p => ["inicio", "espera", "llamada"].forEach(x => ver(x, x === p));
-const alAzar = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), n => n.toString(16).padStart(2, "0")).join("");
+const LETRAS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // sin las que se confunden: I, L, O, 0 y 1
+function codigoNuevo() { let s = ""; while (s.length < 8) { const n = crypto.getRandomValues(new Uint8Array(1))[0]; if (n < 248) s += LETRAS[n % 31]; } return s; }
+const limpiarCodigo = c => (c || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+const espera = ms => new Promise(ok => setTimeout(ok, ms));
 
 let anfitrion = false, activo = false, enSala = false, yo = null, lista = [];
 let medios = null, camaraReal = false, micReal = false, motivo = "", frontal = true, girando = false, relleno, bloqueo;
-let invitado = null, enlaceInvitacion = "", enlaceRespuesta = "", yaLlame = false;
-const enlaces = new Map(); // id -> { pc, canal, flujo, texto }
+let sala = "", yaLlame = false, vuelta = null;
+const enlaces = new Map(); // id -> { pc, canal, flujo, texto, n }
 
 function toast(t) { $("toast").textContent = t; ver("toast", true); clearTimeout(toast.t); toast.t = setTimeout(() => ver("toast", false), Math.max(4500, t.length * 80)); }
 function error(t) { $("error").textContent = t; ver("error", !!t); }
-function esperar(t, d, enviar) { $("esperaTitulo").textContent = t; $("esperaTexto").textContent = d; ver("enviarRespuesta", !!enviar); pantalla("espera"); }
+function esperar(t, d) { $("esperaTitulo").textContent = t; $("esperaTexto").textContent = d; pantalla("espera"); }
 
-// ===== Los datos de conexión viajan comprimidos dentro del enlace =====
-async function pasar(bytes, flujo) { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(flujo)).arrayBuffer()); }
-async function empaquetar(o) {
-  const b = await pasar(new TextEncoder().encode(JSON.stringify(o)), new CompressionStream("deflate-raw"));
-  let s = ""; b.forEach(x => s += String.fromCharCode(x));
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+// ===== Punto de encuentro (Firebase, sin biblioteca) =====
+const SIN_RED = "No se pudo conectar. Revise su internet y vuelva a intentarlo.";
+let sesion = null; // cuenta anónima: { uid, token, renovar, vence }
+async function pedirSesion(url, cuerpo) {
+  let x; try { x = await fetch(url + "?key=" + FIREBASE.clave, { method: "POST", body: cuerpo }); } catch { throw new Error(SIN_RED); }
+  if (!x.ok) throw new Error("El servicio de ingreso no respondió (" + x.status + "). Inténtelo en un momento.");
+  return x.json();
 }
-async function desempaquetar(t) {
-  const s = atob(t.replace(/-/g, "+").replace(/_/g, "/"));
-  return JSON.parse(new TextDecoder().decode(await pasar(Uint8Array.from(s, c => c.charCodeAt(0)), new DecompressionStream("deflate-raw"))));
+async function identificarse() {
+  if (sesion && sesion.vence > Date.now()) return;
+  if (sesion) {
+    try {
+      const d = await pedirSesion("https://securetoken.googleapis.com/v1/token", new URLSearchParams({ grant_type: "refresh_token", refresh_token: sesion.renovar }));
+      sesion = { uid: d.user_id, token: d.id_token, renovar: d.refresh_token, vence: Date.now() + 3e6 }; return;
+    } catch (e) { if (activo && enSala) throw e; }
+  }
+  const d = await pedirSesion("https://identitytoolkit.googleapis.com/v1/accounts:signUp", '{"returnSecureToken":true}');
+  sesion = { uid: d.localId, token: d.idToken, renovar: d.refreshToken, vence: Date.now() + 3e6 };
 }
+const direccionDato = ruta => FIREBASE.base + "/salas/" + sala + "/" + ruta + ".json?auth=" + sesion.token;
+async function dato(metodo, ruta, valor) {
+  await identificarse();
+  let x; try { x = await fetch(direccionDato(ruta), { method: metodo, body: valor === undefined ? undefined : JSON.stringify(valor), cache: "no-store" }); } catch { throw new Error(SIN_RED); }
+  if (!x.ok) throw new Error(x.status === 401 ? "La sala no permitió esa acción." : "El servicio de salas no respondió (" + x.status + ").");
+  return x.json();
+}
+const borrarAlSalir = ruta => { if (sesion && sala) fetch(direccionDato(ruta), { method: "DELETE", keepalive: true }).catch(() => {}); };
+
 const direccion = () => location.origin + location.pathname;
 async function compartir(texto, url) {
   if (navigator.share) { try { await navigator.share({ text: texto + " " + url }); return; } catch (e) { if (e.name === "AbortError") return; } }
@@ -157,7 +190,7 @@ function nuevoEnlace(id) {
     e.texto = s === "connected" ? "" : s === "failed" ? "No se pudo conectar" : s === "disconnected" ? "Conexión inestable…" : e.texto;
     if (s === "failed" && anfitrion) {
       if (lista.some(x => x.id === id)) salio(id);
-      else { quitar(id); toast("No se pudo conectar. Dejen la página abierta en los dos celulares e invite de nuevo. Si sigue igual, prueben con otra red."); }
+      else noConecto(id);
     } else if (s === "failed" && id === "anfitrion" && enSala) terminar("Se perdió la conexión con la sala.");
     dibujar();
   };
@@ -172,8 +205,11 @@ function soloCodecs(pc) { // acorta el enlace: un formato de video y uno de audi
   });
 }
 async function describir(pc, d) {
-  await pc.setLocalDescription(d);
-  if (pc.iceGatheringState !== "complete") await new Promise(ok => { setTimeout(ok, 5000); pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && ok(); });
+  const listo = new Promise(ok => {
+    setTimeout(ok, 4000); // con la dirección de internet ya obtenida no hace falta esperar más
+    pc.addEventListener("icecandidate", ev => { if (!ev.candidate) ok(); else if (ev.candidate.type === "srflx") setTimeout(ok, 400); });
+  });
+  await pc.setLocalDescription(d); await listo;
   return pc.localDescription.sdp;
 }
 async function ofrecer(e) { ponerMedios(e.pc); soloCodecs(e.pc); return describir(e.pc, await e.pc.createOffer()); }
@@ -188,35 +224,74 @@ const aTodos = m => lista.forEach(x => x.id !== yo.id && enviar(x.id, m));
 // ===== Quien crea la sala =====
 async function crearSala() {
   medios = await abrirMedios(); if (!activo) return soltar();
+  esperar("Creando la sala", "Tarda unos segundos.");
+  await identificarse(); sala = codigoNuevo();
+  await dato("PUT", "", { dueno: sesion.uid, viva: { ".sv": "timestamp" } });
+  if (!activo) return borrarAlSalir("");
   yo = { id: "anfitrion", nombre: yo.nombre, mic: micReal, cam: camaraReal };
-  lista = [yo]; abrirLlamada(); prepararInvitacion();
+  lista = [yo]; $("libre").checked = false; $("verCodigo").textContent = sala.slice(0, 4) + "-" + sala.slice(4);
+  abrirLlamada(); ver("invitacion", true); atender(vuelta = {});
 }
-async function prepararInvitacion() {
-  if (invitado && !lista.some(x => x.id === invitado)) quitar(invitado);
-  const id = invitado = alAzar(); enlaceInvitacion = "";
-  $("respuesta").value = ""; $("enviarInvitacion").disabled = true; $("conectar").disabled = false; ver("invitacion", true);
-  const e = nuevoEnlace(id), canal = e.canal = e.pc.createDataChannel("sala");
-  canal.onmessage = ev => deInvitado(id, JSON.parse(ev.data));
-  canal.onclose = () => salio(id);
-  const s = await ofrecer(e), url = direccion() + "#i=" + await empaquetar({ id, s });
-  if (invitado !== id) return;
-  enlaceInvitacion = url; $("enviarInvitacion").disabled = false;
+const tarjetas = new Map(); // id -> { n, caja }
+const ultimaSenal = new Map(); // id -> { t, cuando }
+async function atender(turno) { // revisa cada 2 segundos quién quiere entrar
+  let latido = Date.now(), fallas = 0;
+  while (activo && vuelta === turno) {
+    try {
+      if (Date.now() - latido > 25000) { latido = Date.now(); await dato("PUT", "viva", { ".sv": "timestamp" }); }
+      const pedidos = await dato("GET", "pedidos") || {}; fallas = 0;
+      if (!activo || vuelta !== turno) return;
+      tarjetas.forEach((x, id) => { if (pedidos[id]?.n !== x.n) quitarTarjeta(id); });
+      for (const [id, p] of Object.entries(pedidos)) revisarPedido(id, p);
+    } catch (e) { console.warn(e); if (++fallas === 5) toast("Sin conexión con el servicio de salas. La llamada sigue, pero por ahora no puede entrar nadie más."); }
+    await espera(2000);
+  }
 }
-async function recibirRespuesta(texto) {
-  const c = /r=([\w-]+)/.exec(texto || ""); if (!c) return toast("Eso no es una respuesta. Copie el mensaje completo que le enviaron.");
-  let d; try { d = await desempaquetar(c[1]); } catch { return toast("La respuesta llegó incompleta. Pida que la envíen de nuevo."); }
-  const e = enlaces.get(d.id);
-  if (!e || e.pc.signalingState !== "have-local-offer") return toast("Esa respuesta es de otra invitación. Envíe una nueva.");
-  try { await e.pc.setRemoteDescription({ type: "answer", sdp: d.s }); $("conectar").disabled = true; toast("Conectando…"); }
-  catch { toast("No se pudo leer la respuesta. Envíe una invitación nueva."); }
+function revisarPedido(id, p) {
+  const e = enlaces.get(id), u = ultimaSenal.get(id);
+  if (!u || u.t !== p.t) ultimaSenal.set(id, { t: p.t, cuando: Date.now() });
+  else if (Date.now() - u.cuando > 75000 && !lista.some(x => x.id === id)) { quitarTarjeta(id); quitar(id); return olvidar(id); } // cerró la página
+  if (e && e.n === p.n) {
+    if (p.s && e.pc.signalingState === "have-local-offer") e.pc.setRemoteDescription({ type: "answer", sdp: p.s }).catch(() => noConecto(id));
+    return;
+  }
+  if (e) { if (lista.some(x => x.id === id)) salio(id); else quitar(id); } // volvió a entrar desde el mismo equipo
+  if ($("libre").checked) { quitarTarjeta(id); return admitir(id, p); }
+  if (!tarjetas.has(id)) ponerTarjeta(id, p);
 }
-function deInvitado(id, m) {
+function ponerTarjeta(id, p) {
+  const caja = document.createElement("div"); caja.className = "pedido";
+  caja.innerHTML = '<p><b></b> quiere entrar</p><div class="fila"><button class="btn borde">Rechazar</button><button class="btn">Dejar entrar</button></div>';
+  caja.querySelector("b").textContent = p.nombre;
+  const [no, si] = caja.querySelectorAll("button");
+  no.onclick = () => { quitarTarjeta(id); responder(id, { estado: "no", n: p.n }).then(() => olvidar(id)); };
+  si.onclick = () => { quitarTarjeta(id); admitir(id, p); };
+  tarjetas.set(id, { n: p.n, caja, p }); $("pedidos").append(caja); navigator.vibrate?.(200);
+}
+function quitarTarjeta(id) { tarjetas.get(id)?.caja.remove(); tarjetas.delete(id); }
+const responder = (id, r) => dato("PUT", "respuestas/" + id, r).catch(e => toast(e.message));
+const olvidar = id => dato("DELETE", "pedidos/" + id).catch(() => {});
+async function admitir(id, p) {
+  const entrando = [...enlaces.keys()].filter(x => !lista.some(y => y.id === x)).length;
+  if (lista.length + entrando >= MAXIMO) { await responder(id, { estado: "llena", n: p.n }); return olvidar(id); }
+  const e = nuevoEnlace(id), canal = e.canal = e.pc.createDataChannel("sala"); e.n = p.n;
+  canal.onmessage = ev => deInvitado(id, JSON.parse(ev.data), p.nombre);
+  canal.onclose = () => { if (enlaces.get(id) === e) salio(id); };
+  setTimeout(() => { if (enlaces.get(id) === e && !lista.some(x => x.id === id)) noConecto(id); }, 45000);
+  const s = await ofrecer(e);
+  if (enlaces.get(id) === e) await responder(id, { estado: "si", n: p.n, s });
+}
+function noConecto(id) {
+  quitar(id); olvidar(id); dato("DELETE", "respuestas/" + id).catch(() => {});
+  toast("Una persona no pudo conectarse. Pídale que entre de nuevo o que pruebe con otra red.");
+}
+function deInvitado(id, m, nombre) {
   const p = lista.find(x => x.id === id);
   if (m.t === "hola" && !p) {
     if (lista.length >= MAXIMO) return quitar(id);
-    lista.push({ id, nombre: String(m.nombre).slice(0, 30) || "Invitado", mic: m.mic !== false, cam: !!m.cam });
-    if (id === invitado) { invitado = null; ver("invitacion", false); }
-    ver("toast", false); publicar();
+    lista.push({ id, nombre, mic: m.mic !== false, cam: !!m.cam });
+    ver("invitacion", false); olvidar(id); dato("DELETE", "respuestas/" + id).catch(() => {});
+    toast(nombre + " entró"); publicar();
   } else if (!p) return;
   else if (m.t === "estado") { p.mic = !!m.mic; p.cam = !!m.cam; publicar(); }
   else if (m.t === "senal") enviar(m.para, { t: "senal", de: id, tipo: m.tipo, s: m.s });
@@ -227,30 +302,48 @@ function salio(id) {
   lista = lista.filter(x => x.id !== id); quitar(id); toast(p.nombre + " salió"); publicar();
 }
 
-// ===== Quien recibe la invitación =====
-async function aceptarInvitacion(codigo) {
-  let d; try { d = await desempaquetar(codigo); } catch { throw new Error("La invitación está incompleta. Pida que se la envíen de nuevo."); }
+// ===== Quien entra a una sala =====
+async function entrarASala() {
   medios = await abrirMedios(); if (!activo) return soltar();
-  yo = { id: d.id, nombre: yo.nombre, mic: micReal, cam: camaraReal };
+  esperar("Buscando la sala", "Tarda unos segundos.");
+  await identificarse();
+  if (!await dato("GET", "dueno")) throw new Error("Esa sala no existe o ya terminó. Revise el código o pida uno nuevo.");
+  const viva = await dato("GET", "viva"), id = sesion.uid, n = codigoNuevo(), mio = "pedidos/" + id;
+  yo = { id, nombre: yo.nombre, mic: micReal, cam: camaraReal };
+  await dato("PUT", mio, { nombre: yo.nombre, n, t: { ".sv": "timestamp" } });
+  if (!activo) return borrarAlSalir(mio);
+  const ausente = await dato("GET", mio + "/t").then(t => t - viva > 80000);
+  esperar("Esperando que lo dejen entrar", ausente ? "Quien creó la sala no la tiene abierta en este momento. Avísele y espere aquí." : "Quien creó la sala debe aceptarlo. Deje esta página abierta.");
+  let aviso = Date.now(), fallas = 0;
+  while (activo && !enSala) {
+    let r = null;
+    try {
+      r = await dato("GET", "respuestas/" + id); fallas = 0;
+      if (Date.now() - aviso > 10000) { aviso = Date.now(); if (!await dato("GET", "dueno")) return terminar("La sala terminó."); await dato("PUT", mio + "/t", { ".sv": "timestamp" }); }
+    } catch (e) { if (++fallas > 6) throw e; }
+    if (!activo) return;
+    if (r?.n === n) {
+      if (r.estado === "no") return terminar("Quien creó la sala no aceptó su ingreso.");
+      if (r.estado === "llena") return terminar("La sala está llena. Por ahora entran hasta " + MAXIMO + " personas.");
+      return conectarConAnfitrion(r.s, mio);
+    }
+    await espera(1500);
+  }
+}
+async function conectarConAnfitrion(oferta, mio) {
+  esperar("Lo aceptaron", "Conectando la llamada…");
   const e = nuevoEnlace("anfitrion");
   e.pc.ondatachannel = ev => {
     e.canal = ev.channel;
     e.canal.onmessage = x => delAnfitrion(JSON.parse(x.data));
     e.canal.onclose = () => terminar("La videollamada terminó.");
-    const hola = () => enviar("anfitrion", { t: "hola", nombre: yo.nombre, mic: yo.mic, cam: yo.cam });
+    const hola = () => enviar("anfitrion", { t: "hola", mic: yo.mic, cam: yo.cam });
     e.canal.readyState === "open" ? hola() : e.canal.onopen = hola;
   };
-  // Las direcciones del otro equipo se agregan después, una y otra vez, hasta conectar
-  const s = await contestar(e, d.s.replace(/^a=(candidate|end-of-candidates).*\r\n/gm, ""));
-  llamarHastaConectar(e.pc, d.s);
-  enlaceRespuesta = direccion() + "#r=" + await empaquetar({ id: d.id, s });
-  if (activo) esperar("Falta un paso", "Envíe la respuesta a quien lo invitó. Después vuelva a esta página y déjela abierta: la llamada empezará sola.", true);
-}
-// Entre redes distintas los dos equipos deben llamarse a la vez, y no se sabe cuándo llegará la respuesta al otro
-function llamarHastaConectar(pc, sdp) {
-  const direcciones = sdp.match(/^a=candidate.*$/gm) || []; let vuelta = 0;
-  const llamar = () => { if (pc.connectionState !== "connected" && pc.signalingState !== "closed") direcciones.forEach(c => pc.addIceCandidate({ candidate: c.slice(2).trim().replace(/^candidate:\S+/, "candidate:" + ++vuelta), sdpMLineIndex: 0 }).catch(() => {})); };
-  llamar(); const insistir = setInterval(() => pc.connectionState === "connected" || pc.signalingState === "closed" ? clearInterval(insistir) : llamar(), 4000);
+  const s = await contestar(e, oferta);
+  if (!activo) return;
+  await dato("PUT", mio + "/s", s);
+  setTimeout(() => { if (activo && !enSala && enlaces.get("anfitrion") === e) terminar("No se pudo conectar el video entre estas dos redes. Pruebe cambiando entre wifi y datos móviles."); }, 40000);
 }
 async function delAnfitrion(m) {
   if (m.t === "lista") {
@@ -293,7 +386,7 @@ function dibujar() {
   });
   zona.dataset.n = lista.length;
   $("cuantos").textContent = lista.length === 1 ? "Solo usted" : lista.length + " personas";
-  ver("invitar", anfitrion && lista.length < MAXIMO);
+  ver("invitar", anfitrion);
   $("mic").textContent = yo.mic ? "Silenciar" : "Activar micrófono"; $("mic").classList.toggle("off", !yo.mic);
   $("cam").textContent = yo.cam ? "Apagar cámara" : "Encender cámara"; $("cam").classList.toggle("off", !yo.cam);
   $("girar").disabled = !camaraReal || !yo.cam;
@@ -337,42 +430,35 @@ async function encendida() { try { bloqueo = await navigator.wakeLock?.request("
 // ===== Inicio y término =====
 function soltar() { medios?.getTracks().forEach(t => t.stop()); medios = null; clearInterval(relleno); }
 function terminar(motivo) {
-  if (!activo) return; activo = enSala = false;
-  [...enlaces.keys()].forEach(quitar); soltar(); lista = []; yaLlame = false; invitado = null;
+  if (!activo) return;
+  if (anfitrion) borrarAlSalir(""); else if (!enSala && sesion) borrarAlSalir("pedidos/" + sesion.uid);
+  activo = enSala = false; vuelta = null; sala = "";
+  [...enlaces.keys()].forEach(quitar); soltar(); lista = []; yaLlame = false; [...tarjetas.keys()].forEach(quitarTarjeta); ultimaSenal.clear();
   bloqueo?.release().catch(() => {}); bloqueo = null;
   $("cuadros").replaceChildren(); ver("invitacion", false); error(motivo || ""); pantalla("inicio");
 }
-const codigoInvitacion = /^#i=([\w-]+)/.exec(location.hash)?.[1];
-const codigoRespuesta = /^#r=([\w-]+)/.exec(location.hash)?.[1];
-if (codigoInvitacion) { $("bajada").textContent = "Lo invitaron a una videollamada. Escriba su nombre para entrar."; $("entrar").textContent = "Entrar a la videollamada"; }
-if (codigoRespuesta) {
-  try { localStorage.setItem("respuesta", "r=" + codigoRespuesta); } catch {}
-  esperar("Respuesta recibida", "Vuelva a la pestaña donde creó la sala: la llamada empezará sola. Si no empieza, copie el enlace que recibió y péguelo ahí."); ver("cancelar", false);
-}
-function buscarRespuesta() {
-  if (!anfitrion || !enSala) return;
-  try { const r = localStorage.getItem("respuesta"); if (r) { localStorage.removeItem("respuesta"); recibirRespuesta(r); } } catch {}
-}
-addEventListener("storage", buscarRespuesta);
-document.addEventListener("visibilitychange", () => { if (!document.hidden && enSala) { encendida(); buscarRespuesta(); } });
-addEventListener("hashchange", () => location.reload());
+const salaDelEnlace = limpiarCodigo(new URLSearchParams(location.search).get("sala"));
+if (salaDelEnlace) { $("bajada").textContent = "Lo invitaron a una videollamada. Escriba su nombre para entrar."; $("entrar").textContent = "Entrar a la videollamada"; ver("conCodigo", false); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden && enSala) encendida(); });
 addEventListener("pagehide", () => terminar());
 document.addEventListener("click", () => document.querySelectorAll("#cuadros video").forEach(v => v.paused && v.srcObject && v.play().catch(() => {})));
 try { $("nombre").value = localStorage.getItem("nombre") || ""; } catch {}
 
-$("entrar").onclick = async () => {
+async function comenzar(codigo) { // con código entra a esa sala; sin código crea una
   const nombre = $("nombre").value.trim(); if (!nombre) { error("Escriba su nombre para continuar."); return $("nombre").focus(); }
-  try { localStorage.setItem("nombre", nombre); localStorage.removeItem("respuesta"); } catch {}
-  error(""); activo = true; anfitrion = !codigoInvitacion; yo = { nombre };
+  if (codigo !== null && codigo.length !== 8) return error("El código tiene 8 letras y números. Revíselo.");
+  try { localStorage.setItem("nombre", nombre); } catch {}
+  error(""); activo = true; anfitrion = codigo === null; yo = { nombre }; if (codigo) sala = codigo;
   esperar("Preparando cámara y micrófono", "Si el celular pregunta, toque Permitir.");
-  try { await (anfitrion ? crearSala() : aceptarInvitacion(codigoInvitacion)); }
+  try { await (anfitrion ? crearSala() : entrarASala()); }
   catch (e) { console.warn(e); terminar(e.message); }
-};
-$("nombre").onkeydown = e => { if (e.key === "Enter") $("entrar").click(); };
-$("enviarInvitacion").onclick = () => compartir(yo.nombre + " lo invita a una videollamada:", enlaceInvitacion);
-$("enviarRespuesta").onclick = () => compartir("Respuesta de " + yo.nombre + " para la videollamada:", enlaceRespuesta);
-$("conectar").onclick = () => recibirRespuesta($("respuesta").value);
-$("invitar").onclick = prepararInvitacion;
+}
+$("entrar").onclick = () => comenzar(salaDelEnlace || null);
+$("conCodigo").onsubmit = e => { e.preventDefault(); comenzar(limpiarCodigo($("codigo").value)); };
+$("nombre").onkeydown = e => { if (e.key === "Enter") $(salaDelEnlace || !$("codigo").value ? "entrar" : "conCodigo")[salaDelEnlace || !$("codigo").value ? "click" : "requestSubmit"](); };
+$("enviarInvitacion").onclick = () => compartir(yo.nombre + " lo invita a una videollamada (código " + $("verCodigo").textContent + "):", direccion() + "?sala=" + sala);
+$("libre").onchange = () => { if ($("libre").checked) [...tarjetas].forEach(([id, x]) => { quitarTarjeta(id); admitir(id, x.p); }); };
+$("invitar").onclick = () => ver("invitacion", true);
 $("cerrarInvitacion").onclick = () => ver("invitacion", false);
 $("salir").onclick = $("cancelar").onclick = () => terminar();
 </script>
