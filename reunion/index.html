@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Entrar a la reunión</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#fffdf7;color:#1b1b1b;font:24px/1.4 system-ui,sans-serif;display:flex;justify-content:center}
+main{width:100%;max-width:560px;padding:28px 20px 40px;display:flex;flex-direction:column;gap:22px}
+h1{font-size:38px;line-height:1.15;margin:8px 0 0;text-align:center}
+p{margin:0;text-align:center}
+a.entrar{display:flex;align-items:center;justify-content:center;min-height:210px;padding:20px;border-radius:28px;background:#0b6b3a;color:#fff;font-size:50px;font-weight:800;line-height:1.1;text-align:center;text-decoration:none}
+a.entrar:active{background:#084f2b}
+a:focus-visible,summary:focus-visible{outline:5px solid #e08a00;outline-offset:4px}
+.cuando{font-weight:700;font-size:27px}
+#mensaje{white-space:pre-line;overflow-wrap:anywhere}
+#nombre{overflow-wrap:anywhere}
+.aviso{background:#fff0c9;border-radius:18px;padding:20px;font-weight:700}
+details{border:3px solid #1b1b1b;border-radius:18px;background:#fff}
+summary{padding:18px;font-weight:700;cursor:pointer;text-align:center;list-style:none}
+summary::-webkit-details-marker{display:none}
+#otra{padding:0 20px 20px}
+#otra button{font:inherit;font-weight:700;width:100%;margin-top:18px;padding:16px;border:0;border-radius:16px;background:#1d4f91;color:#fff}
+ol{margin:0;padding:0 20px 20px 48px}
+li{margin-top:16px}
+a.instalar{display:block;margin-top:12px;padding:18px;border-radius:16px;background:#1d4f91;color:#fff;font-weight:700;text-align:center;text-decoration:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1 id="nombre">La paz sea con usted</h1>
+<p class="cuando" id="cuando" hidden></p>
+<p id="mensaje" hidden></p>
+<p id="guia" hidden>Venga, hay un lugar para usted</p>
+<a class="entrar" id="entrar" hidden>ENTRAR</a>
+<p class="aviso" id="falta">Espere un momento…</p>
+<details id="ayuda">
+<summary id="titulo">Primer ingreso</summary>
+<div id="otra" hidden>
+<p>Toque <b>ENTRAR</b> y escriba su nombre.</p>
+<button type="button" id="pasos">Ver ayuda</button>
+</div>
+<ol id="lista">
+<li>Instale Teams, una sola vez. Si le cuesta, pida ayuda.<a class="instalar" id="instalar">INSTALAR TEAMS</a></li>
+<li>Vuelva a esta página. Cuando aparezca el botón verde, toque <b>ENTRAR</b>.</li>
+<li>Si le pregunta cómo entrar, elija <b>como invitado</b> y escriba su nombre.</li>
+<li>Si le pide usar la cámara y el micrófono, toque <b>Permitir</b>.</li>
+<li>Espere un momento, y se le abrirá.</li>
+</ol>
+</details>
+</main>
+<script>
+const BASE = "https://videollamadas-5ca3b-default-rtdb.firebaseio.com";
+const $ = id => document.getElementById(id);
+const DIAS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
+const ANTES = 10, DESPUES = 240;
+let datos = null, enlace = "", espero = false;
+// minutos que faltan para la próxima reunión, con la hora de Chile aunque el celular esté mal configurado
+function proxima(d) {
+  const m = /^(\d\d):(\d\d)$/.exec(d.hora || "");
+  if (!m || !d.dias) return null;
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Santiago", hourCycle: "h23", weekday: "short", hour: "2-digit", minute: "2-digit" }).formatToParts(new Date()).map(x => [x.type, x.value]));
+  const hoy = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(p.weekday), ahora = p.hour * 60 + +p.minute;
+  for (let i = -1; i < 8; i++) {
+    const dia = (hoy + i + 7) % 7, faltan = i * 1440 + m[1] * 60 + +m[2] - ahora;
+    if (d.dias.includes(String(dia)) && faltan > -DESPUES) return { i, dia, faltan };
+  }
+  return null;
+}
+function dibujar() {
+  const d = datos || {}, x = proxima(d);
+  const valido = /^https:\/\/teams\.(live|microsoft)\.com\//.test(d.enlace || "");
+  $("nombre").textContent = d.nombre || "La paz sea con usted";
+  $("cuando").hidden = !x || d.suspendida;
+  if (x) $("cuando").textContent = x.faltan <= 0 && x.i <= 0 ? "La reunión es ahora" : (x.i === 0 ? "Hoy" : x.i === 1 ? "Mañana" : "El " + DIAS[x.dia]) + " a las " + d.hora;
+  $("mensaje").hidden = !d.mensaje;
+  $("mensaje").textContent = d.mensaje || "";
+  if (enlace) $("cuando").hidden = true;
+  $("entrar").hidden = $("guia").hidden = !enlace;
+  $("guia").textContent = espero ? "Ya es la hora. Venga, le esperamos" : "Venga, hay un lugar para usted";
+  if (enlace) $("entrar").href = enlace;
+  $("falta").hidden = !!enlace;
+  $("falta").textContent = d.suspendida ? "Por ahora no hay reunión. Vaya en paz." : d.nombre ? "No se inquiete, pronto comenzamos. Espere aquí." : "Aún no hay reunión. Vuelva pronto, le esperamos.";
+}
+// este celular ya ingresó antes: el botón de ayuda cambia
+const ingreso = v => { try { if (v) localStorage.setItem("ingreso", "1"); return localStorage.getItem("ingreso") === "1"; } catch { return false; } };
+function ayuda() {
+  const ya = ingreso();
+  $("titulo").textContent = ya ? "Otra persona" : "Primer ingreso";
+  $("otra").hidden = !ya; $("lista").hidden = ya;
+}
+$("pasos").onclick = () => { $("otra").hidden = true; $("lista").hidden = false; };
+$("entrar").addEventListener("click", () => { ingreso(true); setTimeout(ayuda, 1000); });
+ayuda();
+// se abre sola 10 minutos antes de la hora, salvo que el encargado la haya terminado hoy
+function abiertaPorHora(d) {
+  const x = proxima(d);
+  return d.automatica && !!x && x.faltan <= ANTES && !(d.cerrada > Date.now() + (x.faltan - ANTES) * 60000);
+}
+const leer = ruta => fetch(BASE + ruta + ".json", { cache: "no-store" });
+async function cargar() {
+  try {
+    const r = await leer("/reuniones/principal");
+    if (!r.ok) throw 0;
+    datos = await r.json() || {};
+    let e = "";
+    // la base entrega el enlace solo mientras la reunión está iniciada
+    if ((datos.abierta || abiertaPorHora(datos)) && !datos.suspendida) { const q = await leer("/enlaces/principal"); if (q.ok) e = await q.json() || ""; else if (q.status !== 401) throw 0; }
+    enlace = /^https:\/\/teams\.(live|microsoft)\.com\//.test(e) ? e : "";
+    dibujar();
+    if (!enlace) { espero = true; return; }
+    // pasa directo a Teams, una sola vez por inicio; el botón queda por si el celular no lo abre solo
+    const marca = datos.abierta ? "a" + datos.abierta : new Date().toDateString();
+    let ya = true; try { ya = sessionStorage.getItem("pase") === marca; sessionStorage.setItem("pase", marca); } catch {}
+    if (!ya) { ingreso(true); setTimeout(ayuda, 1000); location.href = enlace; }
+  } catch {
+    if (!enlace) $("falta").textContent = "No se preocupe. Revise su internet y vuelva a intentarlo.";
+  }
+}
+// evita que la pantalla se apague mientras esperan
+const despierta = () => navigator.wakeLock?.request("screen").catch(() => {});
+despierta();
+cargar();
+setInterval(() => { if (!document.hidden) cargar(); }, 6000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { cargar(); despierta(); } });
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+$("instalar").href = ios ? "https://apps.apple.com/app/id1113153706" : "https://play.google.com/store/apps/details?id=com.microsoft.teams";
+</script>
+</body>
+</html>
