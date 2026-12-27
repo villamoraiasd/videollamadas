@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Configurar la reunión</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#fffdf7;color:#1b1b1b;font:18px/1.45 system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:24px 18px 48px}
+h1{font-size:28px;margin:0 0 20px}
+form{display:flex;flex-direction:column;gap:20px}
+label.c{display:flex;flex-direction:column;gap:6px;font-weight:650}
+input[type=text],input[type=email],input[type=password],input[type=time],input[type=url],textarea{font:inherit;width:100%;padding:13px;border:2px solid #8a8a80;border-radius:12px;background:#fff;color:inherit}
+small{font-weight:400;color:#55554d}
+fieldset{border:0;padding:0;margin:0}legend{font-weight:650;padding:0;margin-bottom:8px}
+.dias{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.dias label{position:relative}
+.dias input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.dias span{display:block;text-align:center;padding:12px 0;border:2px solid #8a8a80;border-radius:10px;background:#fff;font-size:16px}
+.dias input:checked+span{background:#0b6b3a;border-color:#0b6b3a;color:#fff;font-weight:700}
+.dias input:focus-visible+span,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:4px solid #e08a00;outline-offset:2px}
+label.s{display:flex;gap:12px;align-items:flex-start}label.s input{width:24px;height:24px;flex:none;margin:2px 0 0;accent-color:#0b6b3a}
+button{font:inherit;font-weight:700;padding:16px;border-radius:14px;border:0;background:#0b6b3a;color:#fff;cursor:pointer}
+button.o{background:none;color:#1d4f91;padding:10px;text-decoration:underline}
+button:disabled{opacity:.6}
+#hoy{display:flex;flex-direction:column;gap:12px;padding:18px;margin-bottom:28px;border:2px solid #0b6b3a;border-radius:18px;background:#fff}
+#hoy p{margin:0;font-weight:650}#iniciar{font-size:24px;padding:22px}button.t{background:#a3271b}
+a.b{display:block;text-align:center;font-weight:700;padding:16px;border-radius:14px;background:#1d4f91;color:#fff;text-decoration:none}
+#aviso{margin:0 0 18px;padding:14px;border-radius:12px;background:#dff3e6;font-weight:650}#aviso.mal{background:#fbe0dc}
+a{color:#1d4f91}
+</style></head><body><main>
+<h1>Configurar la reunión</h1>
+<p id="aviso" role="status" hidden></p>
+<form id="ingreso" hidden>
+<label class="c">Correo<input type="email" id="correo" autocomplete="username" required></label>
+<label class="c">Clave<input type="password" id="clave" autocomplete="current-password" required></label>
+<button>Ingresar</button><button type="button" class="o" id="olvide">Olvidé mi clave</button>
+</form>
+<section id="hoy" hidden><p id="estado"></p>
+<button type="button" id="iniciar">ABRIR AHORA</button>
+<a class="b" id="teams" target="_blank" hidden>Entrar yo a Teams</a>
+<button type="button" class="t" id="terminar" hidden>CERRAR INGRESO</button></section>
+<form id="ajustes" hidden>
+<label class="c">Nombre de la reunión<input type="text" id="nombre" maxlength="60" required></label>
+<fieldset><legend>Días</legend><div class="dias" id="dias"></div></fieldset>
+<label class="c">Hora<input type="time" id="hora" required></label>
+<label class="c">Enlace de Teams<input type="url" id="enlace" maxlength="600" placeholder="https://teams.live.com/meet/…"></label>
+<label class="c">Mensaje para cada hermano <small>Opcional. Escriba como a una sola persona: "Tenga su Biblia a mano".</small><textarea id="mensaje" rows="3" maxlength="300"></textarea></label>
+<label class="s"><input type="checkbox" id="automatica"><span>Abrir sola a la hora<br><small>Desde 10 minutos antes, quien toque el enlace pasa a Teams. Usted solo inicia en Teams.</small></span></label>
+<label class="s"><input type="checkbox" id="suspendida"><span>Suspender la reunión<br><small>Nadie puede entrar y la página avisa que por ahora no hay reunión.</small></span></label>
+<button id="guardar">Guardar cambios</button>
+<a href="./" target="_blank">Ver la página como la ven ellos</a>
+<button type="button" class="o" id="salir">Cerrar sesión</button>
+</form>
+</main><script>
+const BASE = "https://videollamadas-5ca3b-default-rtdb.firebaseio.com";
+const AUTH = "https://identitytoolkit.googleapis.com/v1/accounts:", TOKEN = "https://securetoken.googleapis.com/v1/token";
+const $ = id => document.getElementById(id);
+const NOMBRES = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"], CORTOS = ["Do","Lu","Ma","Mi","Ju","Vi","Sá"];
+$("dias").innerHTML = [1,2,3,4,5,6,0].map(i => `<label><input type="checkbox" value="${i}" aria-label="${NOMBRES[i]}"><span>${CORTOS[i]}</span></label>`).join("");
+let llave = "", sesion = null;
+const guardada = v => { try { if (v === undefined) return localStorage.getItem("config-sesion"); v ? localStorage.setItem("config-sesion", v) : localStorage.removeItem("config-sesion"); } catch { return null; } };
+const avisar = (t, mal) => { $("aviso").hidden = !t; $("aviso").textContent = t; $("aviso").className = mal ? "mal" : ""; if (t) $("aviso").scrollIntoView({ block: "nearest" }); };
+const ver = x => { $("ingreso").hidden = x !== "ingreso"; $("ajustes").hidden = $("hoy").hidden = x !== "ajustes"; };
+// la llave pública de Firebase ya está en la aplicación de videollamadas; se toma de ahí
+async function prepararLlave() {
+  if (!llave) llave = (/clave:\s*"([^"]+)"/.exec(await (await fetch("../index.html")).text()) || [])[1] || "";
+  if (!llave) throw Error("sin llave");
+}
+async function pedir(accion, cuerpo) {
+  await prepararLlave();
+  const r = await fetch(AUTH + accion + "?key=" + llave, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(cuerpo) });
+  const j = await r.json(); if (!r.ok) throw Error(j.error?.message || "error"); return j;
+}
+const abrir = (token, refresco, seg) => { sesion = { token, refresco, vence: Date.now() + (seg - 120) * 1000 }; guardada(refresco); };
+async function token() {
+  if (Date.now() < sesion.vence) return sesion.token;
+  await prepararLlave();
+  const r = await fetch(TOKEN + "?key=" + llave, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: sesion.refresco }) });
+  if (!r.ok) throw Error(r.status >= 400 && r.status < 500 ? "SESION" : "red");
+  const j = await r.json(); abrir(j.id_token, j.refresh_token, +j.expires_in); return sesion.token;
+}
+let auto = true;
+function pintar(abierta, enlace) {
+  const si = abierta > Date.now() - 6 * 3600e3;
+  $("estado").textContent = si ? "Ingreso abierto: los que toquen el enlace pasan a Teams." : auto ? "Se abre sola 10 minutos antes de la hora. Usted solo inicia en Teams." : "Sin iniciar: los que toquen el enlace quedan esperando.";
+  $("iniciar").hidden = si; $("terminar").hidden = !si && !auto; $("teams").hidden = !si;
+  if (enlace) $("teams").href = enlace;
+}
+// guarda en la base; devuelve true si resultó
+async function escribir(ruta, metodo, cuerpo) {
+  try {
+    const r = await fetch(BASE + ruta + ".json?auth=" + await token(), { method: metodo, body: JSON.stringify(cuerpo) });
+    if (r.ok) return true;
+    avisar(r.status === 401 || r.status === 403 ? "Esta cuenta no tiene permiso para hacer cambios." : "No se pudo guardar. Intente de nuevo.", true);
+  } catch (x) { x?.message === "SESION" ? cerrar("Su sesión terminó. Ingrese de nuevo.") : avisar("No se pudo guardar. Revise su internet.", true); }
+  return false;
+}
+$("iniciar").onclick = async () => {
+  avisar("");
+  if (!$("teams").href) return avisar("Primero pegue el enlace de Teams y guarde los cambios.", true);
+  if (await escribir("/reuniones/principal", "PATCH", { abierta: { ".sv": "timestamp" }, cerrada: null, suspendida: false })) { $("suspendida").checked = false; pintar(Date.now()); avisar("Ingreso abierto. Entre usted a Teams para recibirlos."); }
+};
+$("terminar").onclick = async () => {
+  if (confirm("¿Cerrar el ingreso por hoy? Quienes ya están en Teams siguen conectados.") && await escribir("/reuniones/principal", "PATCH", { abierta: null, cerrada: { ".sv": "timestamp" } })) { pintar(0); avisar("Listo. Ya nadie más entra por la página. Finalice también la reunión en Teams."); }
+};
+async function cargar() {
+  const r = await fetch(BASE + "/reuniones/principal.json", { cache: "no-store" }); if (!r.ok) throw Error("lectura");
+  const d = await r.json() || {};
+  const q = await fetch(BASE + "/enlaces/principal.json?auth=" + await token(), { cache: "no-store" });
+  d.enlace = q.ok ? await q.json() : ""; auto = d.automatica !== false; pintar(d.abierta, d.enlace);
+  for (const k of ["nombre", "hora", "enlace", "mensaje"]) $(k).value = d[k] || "";
+  $("dias").querySelectorAll("input").forEach(c => c.checked = (d.dias || "").includes(c.value));
+  $("suspendida").checked = !!d.suspendida; $("automatica").checked = d.automatica !== false;
+  ver("ajustes");
+}
+const cerrar = t => { sesion = null; guardada(null); ver("ingreso"); avisar(t || "", !!t); };
+$("ingreso").onsubmit = async e => {
+  e.preventDefault(); avisar("");
+  try {
+    const j = await pedir("signInWithPassword", { email: $("correo").value.trim(), password: $("clave").value, returnSecureToken: true });
+    $("clave").value = ""; abrir(j.idToken, j.refreshToken, +j.expiresIn); await cargar();
+  } catch (x) {
+    avisar(/INVALID|NOT_FOUND|MISSING/.test(x.message) ? "El correo o la clave no son correctos." : /TOO_MANY/.test(x.message) ? "Demasiados intentos. Espere unos minutos." : "No se pudo ingresar. Revise su internet.", true);
+  }
+};
+$("olvide").onclick = async () => {
+  if (!$("correo").value.trim()) return avisar("Escriba primero su correo.", true);
+  try { await pedir("sendOobCode", { requestType: "PASSWORD_RESET", email: $("correo").value.trim() }); avisar("Si el correo está registrado, le llegará un enlace para cambiar la clave."); }
+  catch { avisar("No se pudo enviar el correo.", true); }
+};
+$("ajustes").onsubmit = async e => {
+  e.preventDefault(); avisar("");
+  const dias = [...$("dias").querySelectorAll("input:checked")].map(c => c.value).sort().join("");
+  const enlace = $("enlace").value.trim();
+  if (!dias) return avisar("Elija al menos un día.", true);
+  if (enlace && !/^https:\/\/teams\.(live|microsoft)\.com\//.test(enlace)) return avisar("Ese enlace no es de una reunión de Teams.", true);
+  $("guardar").disabled = true;
+  if (await escribir("/enlaces/principal", "PUT", enlace) && await escribir("/reuniones/principal", "PATCH", { nombre: $("nombre").value.trim(), dias, hora: $("hora").value.slice(0, 5), mensaje: $("mensaje").value.trim(), suspendida: $("suspendida").checked, automatica: $("automatica").checked })) {
+    enlace ? $("teams").href = enlace : $("teams").removeAttribute("href");
+    auto = $("automatica").checked; if (!$("iniciar").hidden) pintar(0);
+    avisar("Cambios guardados.");
+  }
+  $("guardar").disabled = false;
+};
+$("salir").onclick = () => cerrar();
+(async () => {
+  const g = guardada(); if (!g) return ver("ingreso");
+  sesion = { refresco: g, vence: 0 };
+  try { await token(); await cargar(); } catch (x) { x.message === "SESION" ? cerrar("Su sesión terminó. Ingrese de nuevo.") : (ver("ingreso"), avisar("No hay conexión. Recargue la página.", true)); }
+})();
+</script></body></html>
